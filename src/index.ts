@@ -120,7 +120,7 @@ export async function createAgent(options: CreateAgentOptions = {}): Promise<str
   validateCreateAgentOptions(options);
   const session = new Session({ ...options, createOnly: true });
   const initMsg = await session.initialize();
-  session.close();
+  await session.close();
   return initMsg.agentId;
 }
 
@@ -204,7 +204,7 @@ export async function prompt(
   try {
     return await session.runTurn(message);
   } finally {
-    session.close();
+    await session.close();
   }
 }
 
@@ -259,7 +259,7 @@ export async function listMessagesDirect(
   try {
     return await session.listMessages(options);
   } finally {
-    session.close();
+    await session.close();
   }
 }
 

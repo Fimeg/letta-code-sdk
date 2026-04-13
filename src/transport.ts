@@ -337,22 +337,55 @@ export class SubprocessTransport {
   }
 
   /**
-   * Close the transport
+   * Close the transport and wait for process to exit
+   *
+   * BREAKING CHANGE: Now async to properly wait for subprocess death.
+   * This prevents race conditions where new sessions spawn before old ones die.
    */
-  close(): void {
-    sdkLog("close", `explicit close called (wireMessages=${this.wireMessageCount}, pendingResolvers=${this.messageResolvers.length}, pid=${this.process?.pid})`);
-    if (this.process) {
-      this.process.stdin?.end();
-      this.process.kill();
-      this.process = null;
-    }
-    this.closed = true;
+  async close(): Promise<void> {
+    const pid = this.process?.pid;
+    sdkLog("close", `explicit close called (wireMessages=${this.wireMessageCount}, pendingResolvers=${this.messageResolvers.length}, pid=${pid})`);
 
-    // Resolve any pending readers with null
-    for (const resolve of this.messageResolvers) {
-      resolve(null);
+    if (!this.process) {
+      this.closed = true;
+      // Resolve any pending readers with null
+      for (const resolve of this.messageResolvers) {
+        resolve(null);
+      }
+      this.messageResolvers = [];
+      return;
     }
-    this.messageResolvers = [];
+
+    // Store reference to process for TypeScript null checking
+    const process = this.process;
+
+    return new Promise((resolve) => {
+      // Wait for exit event
+      process.once('exit', (code, signal) => {
+        sdkLog("close", `process ${pid} exited (code=${code}, signal=${signal})`);
+        this.process = null;
+        this.closed = true;
+
+        // Resolve any pending readers with null
+        for (const res of this.messageResolvers) {
+          res(null);
+        }
+        this.messageResolvers = [];
+
+        resolve();
+      });
+
+      // Force kill after 5 seconds if still running
+      const forceKill = setTimeout(() => {
+        if (this.process && this.process.pid === pid) {
+          sdkLog("close", `force killing ${pid} after 5s timeout`);
+          this.process.kill('SIGKILL');
+        }
+      }, 5000);
+
+      process.stdin?.end();
+      process.kill(); // SIGTERM
+    });
   }
 
   get isClosed(): boolean {

@@ -1209,11 +1209,13 @@ export class Session implements AsyncDisposable {
   }
 
   /**
-   * Close the session
+   * Close the session and wait for cleanup
+   *
+   * BREAKING CHANGE: Now async to properly wait for subprocess death.
    */
-  close(): void {
+  async close(): Promise<void> {
     sessionLog("close", `closing session (agent=${this._agentId}, conversation=${this._conversationId})`);
-    this.transport.close();
+    await this.transport.close();
     this.pumpClosed = true;
     this.resolveAllStreamWaiters(null);
   }
@@ -1243,7 +1245,7 @@ export class Session implements AsyncDisposable {
    * AsyncDisposable implementation for `await using`
    */
   async [Symbol.asyncDispose](): Promise<void> {
-    this.close();
+    await this.close();
   }
 
   /**
